@@ -188,7 +188,58 @@ def _load_model(sbml_path: str, quiet: bool = True):
                 )
             produced.replace(psc_path)
         model = pysces.model(psc_name, dir=str(cache))
+    _correct_initial_values(model, source)
     return model
+
+
+def _correct_initial_values(model, sbml_source: str) -> None:
+    """Fix the species initial values PySCeS' SBML import gets wrong.
+
+    PySCeS runs a model either in concentrations (``Species_In_Conc``) or, as soon as any
+    species has ``hasOnlySubstanceUnits``, entirely in amounts. Its importer copies the
+    SBML initial value across without converting it:
+
+    * in concentrations, a species declared by ``initialAmount`` starts at that amount
+      (not amount / compartment size);
+    * in amounts, a species declared by ``initialConcentration`` starts at NaN, and a
+      species that is not substance-only is still read as an amount in rate laws.
+
+    So the first case is corrected here, the second is corrected where the compartment
+    size is 1 (amount and concentration coincide), and otherwise refused with an error
+    rather than run with wrong dynamics. Species set by an initial assignment, or in a
+    compartment whose size is not a constant number, are left as PySCeS has them.
+    """
+    import libsbml
+
+    sbml = libsbml.readSBMLFromString(sbml_source).getModel()
+    if sbml is None:
+        return
+    assigned = {a.getSymbol() for a in sbml.getListOfInitialAssignments()}
+    ruled = {r.getVariable() for r in sbml.getListOfRules() if not r.isAlgebraic()}
+    in_conc = bool(model.__KeyWords__.get("Species_In_Conc", True))
+
+    def size(comp_id):
+        c = sbml.getCompartment(comp_id)
+        if c is None or not c.isSetSize() or not c.getConstant() or comp_id in assigned | ruled:
+            return None
+        return float(c.getSize())
+
+    for sp in sbml.getListOfSpecies():
+        sid = sp.getId()
+        if sid in assigned or not hasattr(model, f"{sid}_init"):
+            continue
+        v = size(sp.getCompartment())
+        if in_conc:
+            if sp.isSetInitialAmount() and v:
+                setattr(model, f"{sid}_init", sp.getInitialAmount() / v)
+            continue
+        if not sp.getHasOnlySubstanceUnits() and v != 1.0:
+            raise RuntimeError(
+                f"PySCeS: species {sid!r} is a concentration in a compartment of size {v}, but "
+                "this model has a hasOnlySubstanceUnits species, so PySCeS runs every species "
+                "as an amount and would get its dynamics wrong")
+        if sp.isSetInitialConcentration() and not sp.isSetInitialAmount() and v:
+            setattr(model, f"{sid}_init", sp.getInitialConcentration() * v)
 
 
 # --------------------------------------------------------------------------- #

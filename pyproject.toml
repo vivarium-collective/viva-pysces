@@ -12,7 +12,7 @@ authors = [{name = "viva-pysces authors", email = "noreply@example.com"}]
 dependencies = [
     "process-bigraph",
     # Shared uniform-time-course / steady-state Step contract.
-    "engine-core @ git+https://github.com/vivarium-collective/engine-core.git@main",
+    "viva-engine-core>=0.2.0",
     "pysces>=1.2",
     # PySCeS converts SBML → its own PSC format via libSBML.
     "python-libsbml",
@@ -27,7 +27,7 @@ Upstream = "https://github.com/PySCeS/pysces"
 Issues = "https://github.com/vivarium-collective/viva-pysces/issues"
 
 [tool.hatch.metadata]
-# engine-core is consumed as a git dependency (not yet on PyPI).
+# Kept for any other direct references; engine-core now ships on PyPI as viva-engine-core.
 allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
